@@ -11,3 +11,4 @@
 Hai file gốc `Book1.xlsx` và `mau.docx` được giữ nguyên. Bản sao dùng cho ứng dụng nằm trong `XangDau_by_Dustin/templates/`.
 
 Xem [hướng dẫn chi tiết](XangDau_by_Dustin/HUONG_DAN.md) để đổi mẫu, cấu hình và đóng gói.
+# app_xangdau
