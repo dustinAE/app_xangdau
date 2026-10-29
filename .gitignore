@@ -1,0 +1,14 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+.state/
+XangDau_by_Dustin/output/*
+XangDau_by_Dustin/release/
+XangDau_by_Dustin/*.zip
