@@ -10,7 +10,7 @@ from lxml import etree
 from openpyxl import Workbook
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from engine import DataRow, InputError, NS, WordTemplate, export_batch, read_sheet, safe_filename, validate_row
+from engine import DataRow, InputError, NS, WordTemplate, app_values, export_batch, read_sheet, safe_filename, validate_row
 
 BASE = Path(__file__).resolve().parents[1]
 
@@ -19,11 +19,12 @@ class EngineTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
-        self.template = WordTemplate(BASE / "templates/mau.docx")
+        self.template = WordTemplate(BASE / "templates/Lenh_dieu_phuong_tien_Mau06.docx")
         self.data = read_sheet(BASE / "templates/Book1.xlsx", "Sheet1")
         self.row = self.data.rows[0]
-        # The shipped workbook leaves the approving officer for the user to fill in.
+        # The shipped workbook leaves the approving officer and plate for the user to fill in.
         self.row.values["@phophong"] = self.row.values.get("@phophong") or "Thượng tá Lãnh Đạo Thử"
+        self.row.values["@bienso"] = self.row.values.get("@bienso") or "50A-000.00"
 
     def tearDown(self):
         self.temp.cleanup()
@@ -55,7 +56,7 @@ class EngineTests(unittest.TestCase):
         return WordTemplate(path)
 
     def test_real_input_ignores_99_formatted_blank_rows(self):
-        self.assertEqual(len(self.data.headers), 19)
+        self.assertEqual(len(self.data.headers), 20)
         self.assertEqual([r.number for r in self.data.rows], [2])
         self.assertEqual(self.data.last_row, 2)
         self.assertEqual(validate_row(self.row, self.template), [])
@@ -65,14 +66,14 @@ class EngineTests(unittest.TestCase):
         with ZipFile(io.BytesIO(self.template.content)) as before, ZipFile(io.BytesIO(result)) as after:
             self.assertEqual(before.namelist(), after.namelist())
             for name in before.namelist():
-                if name not in self.template.parts:
+                if name not in self.template.parts and name != "word/styles.xml":
                     self.assertEqual(before.read(name), after.read(name), name)
             document = etree.fromstring(after.read("word/document.xml"))
             text = "".join(document.itertext())
             for token in self.template.tokens:
                 self.assertNotIn(token, text)
             self.assertGreaterEqual(text.count(self.row.values["@loaixe"]), 2)
-            self.assertGreaterEqual(text.count(self.row.values["@lit"]), 2)
+            self.assertGreaterEqual(text.count(self.row.values["@diemden"]), 2)
             original = etree.fromstring(before.read("word/document.xml"))
             self.assertEqual(len(original.findall(".//w:rPr", NS)), len(document.findall(".//w:rPr", NS)))
             self.assertEqual(etree.tostring(original.find(".//w:sectPr", NS)), etree.tostring(document.find(".//w:sectPr", NS)))
@@ -103,9 +104,22 @@ class EngineTests(unittest.TestCase):
         self.assertIn(self.row.values["@trucban"], text)
         errors = " ".join(validate_row(DataRow(2, self.row.values | {"@phophong": ""}), self.template))
         self.assertIn("Thiếu Lãnh đạo duyệt (@phophong)", errors)
-        old = read_sheet(self.write_book(lambda ws: setattr(ws["Q1"], "value", "@truban")), "Du lieu")
+        old = read_sheet(self.write_book(lambda ws: setattr(ws["R1"], "value", "@truban")), "Du lieu")
         self.assertIn("@trucban", old.headers)
         self.template.check_columns(old.headers)
+
+    def test_typesep_comes_from_the_app_and_defaults_to_ptp(self):
+        self.assertIn("@typesep", self.template.tokens)
+        self.assertNotIn("@typesep", self.template.required)
+        self.assertEqual(validate_row(self.row, self.template), [])
+        leader = f"Đ/c {self.row.values['@phophong']} - "
+        self.assertEqual(self.template.preview_text(self.row.values).count(leader + "PTP"), 2)
+        self.assertEqual(self.template.preview_text(self.row.values | app_values(True)).count(leader + "TP"), 2)
+        result = export_batch(self.data, self.template, self.root, [self.row], extra=app_values(True))
+        with ZipFile(Path(result["folder"]) / result["records"][0]["file"]) as z:
+            text = "".join(etree.fromstring(z.read("word/document.xml")).itertext())
+        self.assertNotIn("PTP", text)
+        self.assertEqual(text.count(leader + "TP"), 2)
 
     def test_literal_tokens_in_user_data_are_not_replaced_again(self):
         template = self.custom_template()
@@ -142,22 +156,22 @@ class EngineTests(unittest.TestCase):
             read_sheet(BASE / "templates/Book1.xlsx", "Huong dan")
 
     def test_formula_without_cached_result_is_an_error_not_blank(self):
-        data = read_sheet(self.write_book(lambda ws: setattr(ws["N2"], "value", "=6+6")), "Du lieu")
+        data = read_sheet(self.write_book(lambda ws: setattr(ws["P2"], "value", "=6+6")), "Du lieu")
         self.assertIn("công thức chưa có kết quả", " ".join(validate_row(data.rows[0], self.template)))
 
     def test_number_formats_zero_values_and_decimal_comma(self):
         def fill(ws):
             ws["A2"] = 2
             ws["A2"].number_format = "00"
-            ws["F2"] = 0
-            ws["O2"] = "0,5"
+            ws["G2"] = 0
+            ws["P2"] = "0,5"
         data = read_sheet(self.write_book(fill), "Du lieu")
         self.assertEqual(data.rows[0].values["@ngay"], "02")
         self.assertEqual(data.rows[0].values["@tuphut"], "0")
         self.assertFalse(validate_row(data.rows[0], self.template))
 
     def test_invalid_dates_times_missing_values_and_nonfinite_numbers(self):
-        values = self.row.values | {"@ngay": "31", "@thang": "2", "@tugio": "24", "@lit": "NaN", "@laixe": ""}
+        values = self.row.values | {"@ngay": "31", "@thang": "2", "@tugio": "24", "@km": "NaN", "@laixe": ""}
         errors = " ".join(validate_row(DataRow(2, values), self.template))
         for fragment in ["không tồn tại", "0 đến 23", "không âm", "Thiếu Lái xe"]:
             self.assertIn(fragment, errors)
@@ -202,6 +216,18 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(safe_filename('a/b:c?d*<>|"'), "a_b_c_d_____")
         self.assertEqual(safe_filename("CON"), "_CON")
         self.assertEqual(safe_filename("  .  "), "Lenh_dieu_xe")
+
+    def test_wps_style_order_is_fixed_for_microsoft_word(self):
+        # WPS writes <w:uiPriority> after <w:qFormat>; Word then reports "unreadable content".
+        result = self.template.render({key: "1" for key in self.template.required})
+        with ZipFile(io.BytesIO(result)) as z:
+            styles = etree.fromstring(z.read("word/styles.xml"))
+        for style in styles.iterfind("w:style", NS):
+            tags = [etree.QName(n).localname for n in style]
+            if "uiPriority" in tags:
+                for later in ("semiHidden", "unhideWhenUsed", "qFormat"):
+                    if later in tags:
+                        self.assertLess(tags.index("uiPriority"), tags.index(later), tags)
 
 
 if __name__ == "__main__":

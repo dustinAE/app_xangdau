@@ -10,6 +10,14 @@ if sys.stdout is not None:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 BASE = Path(__file__).resolve().parent
+if sys.platform.startswith("linux"):
+    import _tkinter
+    # Without Xft, Tk falls back to X core fonts that lack Vietnamese glyphs (text shows as boxes).
+    linked = subprocess.run(["ldd", _tkinter.__file__], capture_output=True, text=True).stdout
+    if "libXft" not in linked:
+        sys.exit("Tk của Python này không có Xft nên chữ tiếng Việt sẽ lỗi.\n"
+                 "Cài Tk của hệ điều hành: sudo apt install python3-tk\n"
+                 "rồi đóng gói bằng Python hệ thống: /usr/bin/python3 build.py")
 platform_name = {"win32": "Windows", "darwin": "macOS"}.get(sys.platform, "Linux")
 destination = BASE / "release" / platform_name
 folder = destination / "XangDau_by_Dustin"

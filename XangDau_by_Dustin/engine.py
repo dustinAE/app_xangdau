@@ -29,8 +29,15 @@ LABELS = {
     "@denphut": "Phút về", "@denngay": "Ngày về", "@denthang": "Tháng về",
     "@quangduong": "Tuyến đường", "@km": "Số km", "@lit": "Số lít",
     "@laixe": "Lái xe", "@trucban": "Người đề nghị", "@chihuy": "Người điều xe",
-    "@phophong": "Lãnh đạo duyệt", "@nam": "Năm",
+    "@phophong": "Lãnh đạo duyệt", "@nam": "Năm", "@bienso": "Biển kiểm soát",
+    "@diemden": "Điểm đến", "@sochuyen": "Số chuyến", "@typesep": "Chức vụ lãnh đạo",
 }
+# Chosen in the app rather than Excel: PTP = phó trưởng phòng, TP = trưởng phòng.
+APP_FIELDS = {"@typesep"}
+
+
+def app_values(head_of_department: bool = False) -> dict[str, str]:
+    return {"@typesep": "TP" if head_of_department else "PTP"}
 
 
 class InputError(ValueError):
@@ -207,6 +214,31 @@ def replace_nodes(nodes, values: dict[str, str]) -> None:
             anchor = new
 
 
+# Thứ tự con của <w:style> theo chuẩn OOXML. WPS Office ghi <w:uiPriority> sau <w:qFormat>,
+# Microsoft Word coi đó là sai cấu trúc và báo "unreadable content".
+STYLE_ORDER = {f"{{{W}}}{tag}": i for i, tag in enumerate((
+    "name", "aliases", "basedOn", "next", "link", "autoRedefine", "hidden", "uiPriority",
+    "semiHidden", "unhideWhenUsed", "qFormat", "locked", "personal", "personalCompose",
+    "personalReply", "rsid", "pPr", "rPr", "tblPr", "trPr", "tcPr", "tblStylePr"))}
+
+
+def normalize_styles(content: bytes) -> bytes:
+    """Sắp lại thứ tự phần tử trong styles.xml cho đúng chuẩn mà Word yêu cầu."""
+    root = WordTemplate.parse(content)
+    changed = False
+    for style in root.iter(f"{{{W}}}style"):
+        children = list(style)
+        ordered = sorted(children, key=lambda n: STYLE_ORDER.get(n.tag, len(STYLE_ORDER)))
+        if ordered != children:
+            changed = True
+            for child in children:
+                style.remove(child)
+            style.extend(ordered)
+    if not changed:
+        return content
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+
+
 class WordTemplate:
     def __init__(self, path: Path | str):
         self.path = str(Path(path).resolve())
@@ -230,7 +262,7 @@ class WordTemplate:
                     self.fixed_years.update(re.findall(r"năm\s+(20\d{2})", text, re.I))
         if not self.tokens:
             raise InputError("Mẫu Word chưa có trường @ten_cot để điền dữ liệu.")
-        self.required = {ALIASES.get(t, t) for t in self.tokens}
+        self.required = {ALIASES.get(t, t) for t in self.tokens} - APP_FIELDS
 
     @staticmethod
     def parse(content: bytes):
@@ -242,6 +274,8 @@ class WordTemplate:
             raise InputError("Excel thiếu các cột trong mẫu Word: " + ", ".join(sorted(missing)))
 
     def render(self, values: dict[str, str]) -> bytes:
+        # App fields default to their unchecked state so callers only pass Excel values when they want.
+        values = app_values() | values
         result = io.BytesIO()
         with ZipFile(io.BytesIO(self.content)) as source, ZipFile(result, "w") as target:
             for info in source.infolist():
@@ -251,6 +285,8 @@ class WordTemplate:
                     for nodes in paragraph_nodes(root):
                         replace_nodes(nodes, values)
                     content = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+                elif info.filename == "word/styles.xml":
+                    content = normalize_styles(content)
                 target.writestr(info, content)
         return result.getvalue()
 
@@ -296,7 +332,7 @@ def validate_row(row: DataRow, template: WordTemplate) -> list[str]:
             numbers[key] = int(number)
         except (InvalidOperation, ValueError):
             errors.append(f"{LABELS[key]} ({key}) phải là số nguyên từ {low} đến {high}.")
-    for key in ("@km", "@lit"):
+    for key in ("@km", "@lit", "@sochuyen"):
         if not values.get(key):
             continue
         try:
@@ -336,8 +372,10 @@ def document_name(row: DataRow, prefix: str) -> str:
 
 def export_batch(data: SheetData, template: WordTemplate, output: Path | str,
                  rows: list[DataRow], prefix: str = "Lenh_dieu_xe", skip_invalid: bool = False,
-                 cancel: Event | None = None, progress: Callable | None = None) -> dict:
+                 cancel: Event | None = None, progress: Callable | None = None,
+                 extra: dict[str, str] | None = None) -> dict:
     template.check_columns(data.headers)
+    extra = extra or {}
     if not rows:
         raise InputError("Không có dòng dữ liệu nào trong phạm vi đã chọn.")
     checked = [(row, validate_row(row, template)) for row in rows]
@@ -374,7 +412,7 @@ def export_batch(data: SheetData, template: WordTemplate, output: Path | str,
         else:
             try:
                 filename = document_name(row, prefix)
-                content = template.render(row.values)
+                content = template.render(row.values | extra)
                 destination = directory / filename
                 # Exclusive creation prevents silent overwrites even if another process writes here.
                 with destination.open("xb") as handle:

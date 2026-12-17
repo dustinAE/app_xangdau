@@ -71,16 +71,18 @@ Tên file có số dòng, ngày/tháng lập, loại xe, tên lái xe. Các ký 
 |---|---|
 | `@ngay`, `@thang` | Ngày, tháng lập lệnh |
 | `@lydo` | Lý do sử dụng xe |
-| `@loaixe` | Loại xe |
+| `@loaixe` | Loại phương tiện |
+| `@bienso` | Biển kiểm soát/số hiệu |
 | `@tugio`, `@tuphut`, `@tungay`, `@tuthang` | Thời điểm bắt đầu |
 | `@dengio`, `@denphut`, `@denngay`, `@denthang` | Thời điểm kết thúc |
-| `@quangduong` | Địa điểm hoặc tuyến đường |
+| `@diemden` | Điểm đến / lịch trình, phần sau “Từ đơn vị (…) đến” |
+| `@sochuyen` | Số chuyến, số không âm; định dạng ô `00` để hiện `01` |
 | `@km` | Tổng quãng đường, số không âm |
-| `@lit` | Nhiên liệu dự kiến, số không âm |
 | `@laixe` | Họ tên lái xe |
 | `@trucban` | Người đề nghị |
 | `@chihuy` | Người điều xe |
 | `@phophong` | Lãnh đạo duyệt (cấp bậc, họ tên); một giá trị dùng cho cả 3 vị trí: Kính gửi, Lãnh đạo, ký tên |
+| `@typesep` | **Không cần cột Excel.** Chức vụ lãnh đạo sau tên ở Kính gửi và Lãnh đạo. Mặc định `PTP` (Phó trưởng phòng); tích ô **Trưởng phòng duyệt (TP)** ở mục 01 để điền `TP` cho cả lần xuất |
 
 Giữ chữ thường, không dấu trong tên cột. Giá trị điền bên dưới có thể có dấu tiếng Việt, dấu `&`, ký tự `< >`, xuống dòng… Thời gian nhập từng thành phần bằng số; số lẻ km/lít có thể dùng dấu phẩy hoặc chấm thập phân. Không dùng dấu phân tách hàng nghìn. Để giữ số 0 đầu, dùng ô văn bản hoặc định dạng Excel `00`.
 
@@ -90,7 +92,7 @@ Mặc định, có dòng lỗi thì chưa xuất để bạn sửa Excel. Có th
 
 ## Thay đổi mẫu Word
 
-- Mẫu khởi đầu giữ các nội dung cố định của `mau.docx`, gồm năm **2026**, tên đơn vị, người ký và số chuyến. Muốn đổi, sửa trực tiếp trong mẫu Word, lưu rồi nạp lại.
+- Mẫu mặc định là `Lenh_dieu_phuong_tien_Mau06.docx` (Mẫu 06). Mẫu giữ các nội dung cố định như năm **2026**, tên và địa chỉ đơn vị. Mẫu cũ `mau.docx` vẫn chọn được trong ứng dụng. Muốn đổi, sửa trực tiếp trong mẫu Word, lưu rồi nạp lại.
 - Thêm một trường bằng cách viết `@ten_cot` trong Word và thêm cột cùng tên trong Excel. Tên gồm chữ Latin, số hoặc dấu gạch dưới; bắt đầu bằng chữ hoặc gạch dưới. Không đặt tên trường dính sát một chữ khác phía trước.
 - Một trường xuất hiện nhiều lần sẽ dùng cùng giá trị, kể cả trong bảng, đầu trang và chân trang.
 - `@litf` được hỗ trợ như bí danh của `@lit`, phòng trường hợp mẫu cũ dùng tên này. Không tạo đồng thời cả hai cột.
@@ -122,10 +124,10 @@ python -m unittest discover -s tests -v
 Xuất không cần giao diện:
 
 ```bash
-python app.py --excel templates/Book1.xlsx --template templates/mau.docx --sheet Sheet1 --from-row 2 --to-row 2 --output output
+python app.py --excel templates/Book1.xlsx --template templates/Lenh_dieu_phuong_tien_Mau06.docx --sheet Sheet1 --from-row 2 --to-row 2 --output output
 ```
 
-Bỏ `--from-row` và `--to-row` để xuất tất cả. Có thêm `--header`, `--prefix`, `--skip-invalid`. Chế độ dòng lệnh trả mã 1 nếu lỗi đầu vào, mã 2 nếu có dòng xuất thất bại, mã 0 nếu hoàn tất (bao gồm các dòng lỗi được chủ động bỏ qua).
+Bỏ `--from-row` và `--to-row` để xuất tất cả. Có thêm `--header`, `--prefix`, `--skip-invalid`, `--tp` (điền `@typesep` là `TP` thay vì `PTP`). Chế độ dòng lệnh trả mã 1 nếu lỗi đầu vào, mã 2 nếu có dòng xuất thất bại, mã 0 nếu hoàn tất (bao gồm các dòng lỗi được chủ động bỏ qua).
 
 Đóng gói trên hệ điều hành đích:
 

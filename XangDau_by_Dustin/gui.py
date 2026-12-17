@@ -15,7 +15,7 @@ from tkinter import filedialog, messagebox, ttk
 
 import customtkinter as ctk
 
-from engine import InputError, LABELS, WordTemplate, export_batch, read_sheet, sheet_names, validate_row
+from engine import InputError, LABELS, WordTemplate, app_values, export_batch, read_sheet, sheet_names, validate_row
 
 APP_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 RESOURCES = Path(getattr(sys, "_MEIPASS", APP_DIR))
@@ -66,7 +66,7 @@ class App(ctk.CTk):
         self.last_folder = self.history[0]["folder"] if self.history else ""
         self.font_family = "Segoe UI" if sys.platform == "win32" else "DejaVu Sans"
         self.excel = tk.StringVar(value=self.saved_path("excel", TEMPLATES / "Book1.xlsx"))
-        self.word = tk.StringVar(value=self.saved_path("word", TEMPLATES / "mau.docx"))
+        self.word = tk.StringVar(value=self.saved_path("word", TEMPLATES / "Lenh_dieu_phuong_tien_Mau06.docx"))
         self.output = tk.StringVar(value=self.saved_path("output", APP_DIR / "output", directory=True))
         self.sheet = tk.StringVar(value=self.settings.get("sheet", "Sheet1"))
         self.header = tk.StringVar(value=str(self.settings.get("header", 1)))
@@ -75,6 +75,8 @@ class App(ctk.CTk):
         self.end = tk.StringVar(value="2")
         self.prefix = tk.StringVar(value=self.settings.get("prefix", "Lenh_dieu_xe"))
         self.skip_bad = tk.BooleanVar(value=False)
+        # Unchecked fills @typesep with PTP (phó trưởng phòng); checked fills TP (trưởng phòng).
+        self.head_of_department = tk.BooleanVar(value=False)
         self.search = tk.StringVar()
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
@@ -210,7 +212,15 @@ class App(ctk.CTk):
         header_entry = self.register(ctk.CTkEntry(config, textvariable=self.header, width=90, height=34, font=self.font(12)))
         header_entry.grid(row=1, column=1, padx=(12, 0), pady=(5, 0))
         header_entry.bind("<Return>", lambda _: self.load())
-        self.register(self.button(setup, "↻  Nạp lại dữ liệu", self.load, secondary=True)).grid(row=6, column=0, sticky="ew", padx=14, pady=(7, 14))
+        self.register(self.button(setup, "↻  Nạp lại dữ liệu", self.load, secondary=True)).grid(row=6, column=0, sticky="ew", padx=14, pady=(7, 10))
+        leader = ctk.CTkFrame(setup, fg_color="transparent")
+        leader.grid(row=7, column=0, sticky="ew", padx=14, pady=(0, 14))
+        self.register(ctk.CTkCheckBox(leader, text="Trưởng phòng duyệt (TP)", variable=self.head_of_department,
+                     font=self.font(11), fg_color=GREEN, checkbox_width=18, checkbox_height=18,
+                     command=self.refresh_leader)).pack(anchor="w")
+        self.leader_note = self.label(leader, "", size=10, color=MUTED, wraplength=278, justify="left")
+        self.leader_note.pack(anchor="w", pady=(4, 0))
+        self.refresh_leader()
         ctk.CTkFrame(setup, height=1, fg_color=LINE).grid(row=8, column=0, sticky="ew", padx=14)
         self.label(setup, "02   Phạm vi xuất", size=16, weight="bold").grid(row=9, column=0, sticky="w", padx=14, pady=(17, 12))
         self.mode_switch = self.register(ctk.CTkSegmentedButton(setup, values=["Tất cả dữ liệu", "Theo khoảng dòng"],
@@ -232,7 +242,28 @@ class App(ctk.CTk):
         self.range_note.grid(row=12, column=0, sticky="w", padx=14, pady=(3, 13))
         self.template_note = self.label(setup, "Đang đọc mẫu Word…", size=10, color=MUTED, wraplength=278, justify="left")
         self.template_note.grid(row=13, column=0, sticky="w", padx=14, pady=(0, 12))
+        # Output settings live in the scrollable column so the table keeps its height on small windows.
+        ctk.CTkFrame(setup, height=1, fg_color=LINE).grid(row=14, column=0, sticky="ew", padx=14)
+        self.label(setup, "03   Nơi lưu kết quả", size=16, weight="bold").grid(row=15, column=0, sticky="w", padx=14, pady=(17, 0))
+        self.make_file_input(setup, 16, "Thư mục xuất • mỗi lần tạo một thư mục mới", self.output, "output")
+        options = ctk.CTkFrame(setup, fg_color="transparent")
+        options.grid(row=18, column=0, sticky="ew", padx=14, pady=(10, 16))
+        options.grid_columnconfigure(1, weight=1)
+        self.label(options, "Tiền tố", size=11, color=MUTED).grid(row=0, column=0, padx=(0, 8))
+        self.register(ctk.CTkEntry(options, textvariable=self.prefix, height=32, font=self.font(11))).grid(row=0, column=1, sticky="ew")
+        self.register(ctk.CTkCheckBox(options, text="Bỏ qua dòng lỗi khi xuất", variable=self.skip_bad,
+                     font=self.font(11), fg_color=GREEN, checkbox_width=18, checkbox_height=18)).grid(row=1, column=0, columnspan=2, sticky="w", pady=(10, 0))
         self.make_data_panel(body)
+
+    def leader_values(self):
+        return app_values(self.head_of_department.get())
+
+    def refresh_leader(self):
+        if self.head_of_department.get():
+            text = "@typesep = TP (Trưởng phòng). Bỏ chọn để điền PTP."
+        else:
+            text = "@typesep = PTP (Phó trưởng phòng). Tích ô để điền TP."
+        self.leader_note.configure(text=text)
 
     def make_file_input(self, parent, row, title, variable, kind):
         self.label(parent, title, size=11, color=MUTED).grid(row=row, column=0, sticky="w", padx=14, pady=(9, 5))
@@ -273,9 +304,9 @@ class App(ctk.CTk):
         style.configure("Data.Treeview.Heading", background="#EDF3EE", foreground=MUTED,
                         relief="flat", font=(self.font_family, 9, "bold"), padding=(9, 12))
         style.map("Data.Treeview", background=[("selected", "#D8EBE1")], foreground=[("selected", "#124F3D")])
-        columns = ["row", "status", "date", "vehicle", "driver", "km", "lit", "reason"]
+        columns = ["row", "status", "date", "vehicle", "plate", "driver", "km", "reason"]
         self.tree = ttk.Treeview(tableframe, columns=columns, show="headings", selectmode="browse", style="Data.Treeview")
-        for key, title, width in zip(columns, ["DÒNG", "TRẠNG THÁI", "NGÀY LẬP", "LOẠI XE", "LÁI XE", "KM", "LÍT", "LÝ DO"], [56, 115, 88, 115, 160, 60, 60, 300]):
+        for key, title, width in zip(columns, ["DÒNG", "TRẠNG THÁI", "NGÀY LẬP", "LOẠI XE", "BIỂN SỐ", "LÁI XE", "KM", "LÝ DO"], [70, 115, 95, 115, 105, 160, 60, 300]):
             self.tree.heading(key, text=title)
             self.tree.column(key, width=width, minwidth=45, stretch=(key in ("driver", "reason")), anchor="w")
         self.tree.tag_configure("even", background="#F7FAF7")
@@ -289,19 +320,7 @@ class App(ctk.CTk):
         self.tree.configure(yscrollcommand=sy.set, xscrollcommand=sx.set)
         self.tree.bind("<Double-1>", lambda _: self.details())
         self.selection_note = self.label(panel, "Chưa có dữ liệu", size=11, color=MUTED, wraplength=570, justify="left", anchor="w")
-        self.selection_note.grid(row=4, column=0, sticky="ew", padx=20, pady=14)
-        save = ctk.CTkFrame(panel, fg_color="#F1F6F0", corner_radius=8)
-        save.grid(row=5, column=0, sticky="ew", padx=20, pady=(0, 18))
-        save.grid_columnconfigure(0, weight=1)
-        self.label(save, "03   Nơi lưu kết quả", size=13, weight="bold").grid(row=0, column=0, sticky="w", padx=14, pady=(10, 2))
-        self.make_file_input(save, 1, "Thư mục xuất • mỗi lần tạo một thư mục mới", self.output, "output")
-        options = ctk.CTkFrame(save, fg_color="transparent")
-        options.grid(row=3, column=0, sticky="ew", padx=14, pady=(10, 12))
-        options.grid_columnconfigure(1, weight=1)
-        self.label(options, "Tiền tố", size=10, color=MUTED).grid(row=0, column=0, padx=(0, 8))
-        self.register(ctk.CTkEntry(options, textvariable=self.prefix, height=30, font=self.font(11))).grid(row=0, column=1, sticky="ew")
-        self.register(ctk.CTkCheckBox(options, text="Bỏ qua dòng lỗi", variable=self.skip_bad,
-                     font=self.font(10), fg_color=GREEN, checkbox_width=18, checkbox_height=18)).grid(row=0, column=2, padx=(15, 0))
+        self.selection_note.grid(row=4, column=0, sticky="ew", padx=20, pady=(14, 18))
 
     def make_footer(self):
         foot = ctk.CTkFrame(self.workspace, fg_color="transparent")
@@ -446,7 +465,7 @@ class App(ctk.CTk):
                 tags.append("outside")
             self.tree.insert("", "end", iid=str(row.number), values=(row.number,
                     "Cần kiểm tra" if bad else "Sẵn sàng", f"{v.get('@ngay', '—')}/{v.get('@thang', '—')}",
-                    v.get("@loaixe", ""), v.get("@laixe", ""), v.get("@km", ""), v.get("@lit", ""), v.get("@lydo", "")), tags=tags)
+                    v.get("@loaixe", ""), v.get("@bienso", ""), v.get("@laixe", ""), v.get("@km", ""), v.get("@lydo", "")), tags=tags)
             visible += 1
         self.table_note.configure(text=f"{self.data.name}  /  {len(self.data.headers)} cột  /  đang hiển thị {visible} dòng")
         if previous and self.tree.exists(previous[0]):
@@ -508,8 +527,9 @@ class App(ctk.CTk):
             issues = self.errors[row.number]
             if issues:
                 raise InputError("Dòng này cần kiểm tra:\n" + "\n".join(issues))
-            content = self.template.render(row.values)
-            text = self.template.preview_text(row.values)
+            values = row.values | self.leader_values()
+            content = self.template.render(values)
+            text = self.template.preview_text(values)
         except Exception as exc:
             messagebox.showerror("Chưa thể xem thử", str(exc), parent=self)
             return
@@ -551,6 +571,7 @@ class App(ctk.CTk):
             return
         data, template = self.data, self.template
         output, prefix, skip = self.output.get().strip(), self.prefix.get().strip(), self.skip_bad.get()
+        extra = self.leader_values()
         self.save_settings()
         self.cancel_event.clear()
         self.progress.set(0)
@@ -559,7 +580,7 @@ class App(ctk.CTk):
         def work():
             try:
                 result = export_batch(data, template, output, rows, prefix, skip, self.cancel_event,
-                                      lambda done, total, row: self.events.put(("progress", done, total, row)))
+                                      lambda done, total, row: self.events.put(("progress", done, total, row)), extra)
                 self.events.put(("exported", result))
             except Exception as exc:
                 self.events.put(("error", "Xuất Word thất bại", str(exc)))
@@ -669,7 +690,7 @@ class App(ctk.CTk):
                    "3. KIỂM TRA & XEM THỬ\nBảng ghi đúng số dòng trong Excel. Bấm đúp để xem chi tiết dòng và lỗi cần sửa. Chọn ‘Xem thử Word’ để đọc nội dung hoặc mở bản Word thử theo bố cục gốc.\n\n"
                    "4. CHỌN PHẠM VI\nChọn tất cả hoặc nhập từ dòng đến dòng, tính cả hai đầu. Ví dụ 2–10 xuất các dòng có dữ liệu từ dòng 2 đến dòng 10. Dòng trống được bỏ qua. Tìm kiếm chỉ lọc bảng xem, không đổi phạm vi xuất.\n\n"
                    "5. XUẤT WORD\nChọn nơi lưu và bấm ‘Xuất Word’. Mỗi dòng tạo một .docx riêng. Mỗi lần xuất tạo thư mục XangDau_ngày_giờ, có báo cáo CSV và JSON. Nếu bật ‘Bỏ qua dòng lỗi’, chỉ các dòng hợp lệ được xuất.\n\n"
-                   "LƯU Ý VỀ MẪU\nCác trường @ten_cot trong Word khớp với cột Excel. Có thể thêm trường và cột mới; trường lặp dùng cùng giá trị. @litf được hiểu là @lit, @truban được hiểu là @trucban. @phophong là lãnh đạo duyệt, điền một lần dùng cho cả ba vị trí trong mẫu (Kính gửi, Lãnh đạo, ký tên). Ứng dụng giữ nội dung cố định (ví dụ năm 2026) theo mẫu; đổi trực tiếp trong mẫu Word khi cần. Không tự tính định mức nhiên liệu hay sửa nội dung bạn nhập.\n\n"
+                   "LƯU Ý VỀ MẪU\nCác trường @ten_cot trong Word khớp với cột Excel. Có thể thêm trường và cột mới; trường lặp dùng cùng giá trị. @litf được hiểu là @lit, @truban được hiểu là @trucban. @phophong là lãnh đạo duyệt, điền một lần dùng cho cả ba vị trí trong mẫu (Kính gửi, Lãnh đạo, ký tên). @typesep không cần cột Excel: mặc định điền PTP (Phó trưởng phòng); tích ô ‘Trưởng phòng duyệt (TP)’ ở mục 01 để điền TP cho cả lần xuất. Ứng dụng giữ nội dung cố định (ví dụ năm 2026) theo mẫu; đổi trực tiếp trong mẫu Word khi cần. Không tự tính định mức nhiên liệu hay sửa nội dung bạn nhập.\n\n"
                    "DỮ LIỆU & CÔNG THỨC\nCác cột bắt buộc theo mẫu không được để trống. Giờ, phút, ngày, tháng, km và lít được kiểm tra. Công thức Excel phải có kết quả đã lưu: mở Excel, tính lại và lưu trước khi nạp. Không đổi file nguồn trong khi ứng dụng đang xuất.\n\n"
                    "Ứng dụng xử lý trên máy tính, không cần Microsoft Word để tạo file. Để mở bản Word thử cần một ứng dụng đọc .docx. Có thể dừng xuất; các file đã hoàn tất được giữ lại kèm báo cáo.")
         box.configure(state="disabled")
